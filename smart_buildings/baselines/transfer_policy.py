@@ -1,7 +1,7 @@
-"""Submission policy backed by the shipped PID + water-reset controller.
+"""Submission policy backed by the shipped PID controller.
 
 The competition entry point remains ``transfer`` while this module delegates
-action selection to ``PIDWaterResetPolicy``.
+action selection to ``PIDPolicy``.
 
 Run it with:
 
@@ -149,10 +149,10 @@ the floor everywhere has to be good in both. ``all_off`` is runnable too, as a
 sense of what an actually-off building costs, but it is not one of the four.
 """
 
-from smart_buildings.baselines.pid_plus import PIDWaterResetPolicy
+from smart_buildings.baselines.pid import PIDPolicy
 
 
-class TransferPolicy(PIDWaterResetPolicy):
-    """Submission entry point backed by the PID + water-reset controller."""
+class TransferPolicy(PIDPolicy):
+    """Submission entry point backed by the basic PID controller."""
 
     name = "transfer"
