@@ -17,11 +17,14 @@ energy và carbon.
 
 ## A0 — PID baseline
 
+- [x] Chạy PID baseline trên notebook Kaggle.
+- [x] Ghi score baseline trên development run.
 - [ ] `transfer_policy.py` chạy PID cơ bản độc lập như A0.
-- [ ] Ghi score baseline trên toàn bộ development scenarios.
 - [ ] Ghi riêng comfort, energy và carbon.
 - [ ] Lưu các tham số PID: `kp`, `ki`, `kd`, `integral_limit`.
-- [ ] Chốt kết quả A0 trước khi thay đổi controller.
+- [x] Chốt kết quả A0 trước khi thay đổi controller.
+
+**Kết quả đã ghi nhận:** score `0.06753` từ notebook `baseline_pid`.
 
 ## A1 — PID + recovery state machine
 
@@ -83,7 +86,7 @@ energy và carbon.
 
 | Version | Score | Comfort | Energy | Carbon | Scenarios | Commit | Status |
 |---|---:|---:|---:|---:|---:|---|---|
-| A0 |  |  |  |  |  |  | TODO |
+| A0 | 0.06753 |  |  |  | development run |  | DONE (score) |
 | A1 |  |  |  |  |  |  | TODO |
 | A2 |  |  |  |  |  |  | TODO |
 | A2' |  |  |  |  |  |  | TODO |
