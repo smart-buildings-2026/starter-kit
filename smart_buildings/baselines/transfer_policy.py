@@ -1,7 +1,7 @@
-"""Submission policy backed by the shipped PID controller.
+"""Submission policy backed by the shipped fixed-setpoint controller.
 
 The competition entry point remains ``transfer`` while this module delegates
-action selection to ``PIDPolicy``.
+action selection to ``FixedSetpointPolicy``.
 
 Run it with:
 
@@ -149,10 +149,10 @@ the floor everywhere has to be good in both. ``all_off`` is runnable too, as a
 sense of what an actually-off building costs, but it is not one of the four.
 """
 
-from smart_buildings.baselines.pid import PIDPolicy
+from smart_buildings.baselines.fixed_setpoint import FixedSetpointPolicy
 
 
-class TransferPolicy(PIDPolicy):
-    """Submission entry point backed by the basic PID controller."""
+class TransferPolicy(FixedSetpointPolicy):
+    """Submission entry point backed by the fixed-setpoint controller."""
 
     name = "transfer"
