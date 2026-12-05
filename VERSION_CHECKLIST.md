@@ -33,7 +33,7 @@ energy và carbon.
 - [x] `zones_needing_recovery` được dùng thống nhất cho vào và thoát recovery.
 - [x] Không bật recovery khi không còn zone nào cần recovery.
 - [x] `fast_drift` không gây vòng lặp vào/ra liên tục trong state machine.
-- [ ] Ghi số lần vào `RECOVERY`.
+- [x] Ghi số lần vào `RECOVERY` qua `recovery_entry_count`.
 
 ## A2 — Recovery trước comfort period
 

@@ -84,6 +84,7 @@ class SupervisoryPIDPolicy(PIDPolicy):
 
         self.current_mode: str | None = None
         self.recovery_exit_count = 0
+        self.recovery_entry_count = 0
         self.mode_age = 0
         self._last_continuous: np.ndarray | None = None
 
@@ -279,6 +280,16 @@ class SupervisoryPIDPolicy(PIDPolicy):
             self.mode_age = 0
         else:
             self.mode_age += 1
+
+        if self.current_mode == "RECOVERY" and candidate == "RECOVERY":
+            # Count only actual entries, not every step spent in RECOVERY.
+            # The first selected mode is also counted if it starts in recovery.
+            previous_mode = getattr(self, "_counted_mode", None)
+            if previous_mode != "RECOVERY":
+                self.recovery_entry_count += 1
+            self._counted_mode = "RECOVERY"
+        else:
+            self._counted_mode = self.current_mode
 
         return self.current_mode
 
