@@ -6,18 +6,18 @@ energy và carbon.
 
 ## Quy ước chung cho mọi version
 
-- [ ] Code có thể import bằng `transfer_policy.py`.
-- [ ] `python -m py_compile` không có lỗi.
+- [x] Code entry point đã được nối qua `transfer_policy.py`.
+- [x] `python -m py_compile` không có lỗi.
 - [ ] Chạy được evaluator trên ít nhất một scenario development.
 - [ ] Notebook tạo đúng file `submission.parquet`.
 - [ ] Đã kiểm tra shape, dtype và action range `[-1, 1]`.
 - [ ] Đã ghi score vào `execution_status/` hoặc bảng kết quả riêng.
 - [ ] Không dùng dữ liệu holdout để chỉnh tham số.
-- [ ] Đã tạo một commit Git mô tả rõ version.
+- [x] Đã tạo commit Git mô tả rõ phần triển khai.
 
 ## A0 — PID baseline
 
-- [ ] `transfer_policy.py` chạy PID cơ bản.
+- [ ] `transfer_policy.py` chạy PID cơ bản độc lập như A0.
 - [ ] Ghi score baseline trên toàn bộ development scenarios.
 - [ ] Ghi riêng comfort, energy và carbon.
 - [ ] Lưu các tham số PID: `kp`, `ki`, `kd`, `integral_limit`.
@@ -25,26 +25,26 @@ energy và carbon.
 
 ## A1 — PID + recovery state machine
 
-- [ ] Có trạng thái hiện tại: `OCCUPIED`, `RECOVERY`, `EMPTY_SAFE` hoặc `UNOCCUPIED_ECO`.
-- [ ] `RECOVERY` không thoát ngay; phải đạt `recovery_exit_dwell_steps`.
-- [ ] `zones_needing_recovery` được dùng thống nhất cho vào và thoát recovery.
-- [ ] Không bật recovery khi không còn zone nào cần recovery.
-- [ ] `fast_drift` không gây vòng lặp vào/ra liên tục.
+- [x] Có trạng thái hiện tại: `OCCUPIED`, `RECOVERY`, `EMPTY_SAFE` và `UNOCCUPIED_ECO`.
+- [x] `RECOVERY` không thoát ngay; phải đạt `recovery_exit_dwell_steps`.
+- [x] `zones_needing_recovery` được dùng thống nhất cho vào và thoát recovery.
+- [x] Không bật recovery khi không còn zone nào cần recovery.
+- [x] `fast_drift` không gây vòng lặp vào/ra liên tục trong state machine.
 - [ ] Ghi số lần vào `RECOVERY`.
 
 ## A2 — Recovery trước comfort period
 
-- [ ] Có `comfort_soon` và `lookahead_steps`.
-- [ ] Có ước lượng tốc độ hồi phục riêng cho heating/cooling.
-- [ ] Có fallback rate khi chưa đủ lịch sử.
-- [ ] Có `recovery_target_low/high` nằm bên trong comfort band.
-- [ ] `recovery_is_too_slow=False` khi không có zone cần recovery.
+- [x] Có `comfort_soon` và `lookahead_steps`.
+- [x] Có ước lượng tốc độ hồi phục riêng cho heating/cooling.
+- [x] Có fallback rate khi chưa đủ lịch sử.
+- [x] Có `recovery_target_low/high` nằm bên trong comfort band.
+- [x] `recovery_is_too_slow=False` khi không có zone cần recovery.
 - [ ] So sánh thời gian hồi phục dự đoán với thời gian thực tế.
 - [ ] Báo cáo riêng comfort penalty của A2.
 
 ## A2' — Empty-safe actions
 
-- [ ] Khi không có người, dùng eco/relaxed setpoint.
+- [x] Khi không có người, dùng eco/relaxed setpoint.
 - [ ] Không tắt hoàn toàn thông gió tối thiểu do simulator áp đặt.
 - [ ] Đo energy và carbon so với A1.
 - [ ] Đo comfort penalty để kiểm tra đánh đổi.
@@ -52,8 +52,8 @@ energy và carbon.
 
 ## A3 — Safety guards
 
-- [ ] Có `guard_low/high` tách biệt với comfort band.
-- [ ] Vi phạm guard bỏ qua dwell time và vào `RECOVERY` ngay.
+- [x] Có `guard_low/high` tách biệt với comfort band.
+- [x] Vi phạm guard bỏ qua dwell time và vào `RECOVERY` ngay.
 - [ ] Có minimum ventilation guard.
 - [ ] Có frost guard hoặc xác nhận simulator đã xử lý frost.
 - [ ] Action sau safety guard vẫn đúng action specification.
@@ -61,11 +61,11 @@ energy và carbon.
 
 ## A4 — Stable mode transitions
 
-- [ ] Có `mode_dwell_steps` cho chuyển mode tối ưu.
-- [ ] Chuyển safety không bị chặn bởi dwell.
+- [x] Có `mode_dwell_steps` cho chuyển mode tối ưu.
+- [x] Chuyển recovery/safety không bị chặn bởi dwell.
 - [ ] Integral PID không bị windup khi đổi mode.
 - [ ] Setpoint chuyển đổi bumpless.
-- [ ] Action ramp dùng đúng `ramp_steps`.
+- [x] Action ramp dùng đúng `ramp_steps`.
 - [ ] Đếm số lần chuyển mode và kiểm tra không bị nhấp nháy.
 
 ## A5 — Candidate cuối
