@@ -44,3 +44,10 @@ smart_buildings/test_buildings/
 smart_buildings/test_scenarios/
 **/holdout*/
 **/test_set*/
+
+# Local execution status. Keep the folder/documentation, ignore generated logs,
+# metrics, and result files from repeated Kaggle/local runs.
+execution_status/runs/
+execution_status/results/
+execution_status/*.json
+execution_status/*.log

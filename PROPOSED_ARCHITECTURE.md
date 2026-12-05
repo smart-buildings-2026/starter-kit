@@ -98,33 +98,129 @@ OCCUPIED       Có người hoặc comfort mode đang hoạt động
 RECOVERY       Sắp vào comfort mode và zone không kịp hồi phục
 UNOCCUPIED_ECO Không có người nhưng vẫn duy trì trạng thái tiết kiệm
 EMPTY_SAFE     Building trống, chưa cần recovery và không có cảnh báo
-FROST_SAFE     Nhiệt độ/cụm hot-water gần giới hạn chống đóng băng
 ```
 
-Logic khởi đầu:
+Logic khởi đầu phải là state machine, không phải chỉ là `if/elif` stateless:
 
 ```python
-if frost_risk:
-    target_mode = "FROST_SAFE"
-elif comfort_violation or recovery_is_too_slow:
-    target_mode = "RECOVERY"
-elif comfort_now and occupancy > occupancy_threshold:
-    target_mode = "OCCUPIED"
-elif occupancy <= occupancy_threshold:
-    target_mode = "EMPTY_SAFE"
+normal_mode = compute_normal_mode(obs)
+recovery_exit_condition = (
+    len(zones_needing_recovery) == 0
+    and not fast_drift
+)
+
+if current_mode == "RECOVERY":
+    if frost_risk:
+        next_mode = "FROST_SAFE"
+    elif recovery_exit_condition:
+        recovery_exit_count += 1
+        next_mode = "RECOVERY" if recovery_exit_count < recovery_exit_dwell_steps else normal_mode
+    else:
+        recovery_exit_count = 0
+        next_mode = "RECOVERY"
 else:
-    target_mode = "UNOCCUPIED_ECO"
+    recovery_exit_count = 0
+    if frost_risk:
+        next_mode = "FROST_SAFE"
+    elif guard_violation or fast_drift:
+        next_mode = "RECOVERY"
+    elif comfort_now and occupancy >= occupancy_threshold and comfort_band_violation:
+        next_mode = "RECOVERY"
+    elif comfort_soon and recovery_is_too_slow:
+        next_mode = "RECOVERY"
+    elif comfort_now and occupancy >= occupancy_threshold:
+        next_mode = "OCCUPIED"
+    elif occupancy < occupancy_threshold:
+        next_mode = "EMPTY_SAFE"
+    else:
+        next_mode = "UNOCCUPIED_ECO"
+
+current_mode = next_mode
 ```
 
-`comfort_now=1` với occupancy bằng 0 là trường hợp unoccupied trong comfort schedule, cần đi qua recovery guard. Occupancy lớn hơn 0 nhưng comfort mode chưa bật nên được ghi rõ là `UNOCCUPIED_ECO`, không gọi chung là ECO.
+`compute_normal_mode(obs)` là hàm state-independent chỉ trả về `OCCUPIED`, `UNOCCUPIED_ECO` hoặc `EMPTY_SAFE`; nó bỏ qua nhánh RECOVERY/FROST_SAFE. Vì vậy sau recovery hệ thống không bị ép thành OCCUPIED khi building vẫn trống.
 
-Mode switch cần có:
+`FROST_SAFE` là **safety override**, không phải mode tối ưu thông thường. Nếu có frost risk, safety layer ghi đè action cuối cùng, bất kể supervisory mode hiện tại là gì.
 
-- hysteresis cho occupancy và nhiệt độ;
-- thời gian tối thiểu ở mỗi mode (dwell time);
+`occupancy_threshold` được tính theo số người vật lý. Với `occupancy_threshold = 1`, một người đã được xem là có người (`>= 1`); building trống là `< 1`. Occupancy lớn hơn 0 nhưng comfort mode chưa bật được ghi rõ là `UNOCCUPIED_ECO`, không gọi chung là ECO.
+
+Định nghĩa các biến mode:
+
+```text
+comfort_band_violation = comfort_now và tồn tại zone có (T < comfort_low hoặc T > comfort_high)
+guard_violation        = tồn tại zone có (T < guard_low hoặc T > guard_high)
+comfort_soon           = comfort_mode_soon == 1
+recovery_is_too_slow   = comfort_soon và zones_needing_recovery không rỗng
+                         và recovery_steps + safety_margin_steps >= deadline_steps
+```
+
+Trong `OCCUPIED`, vi phạm comfort band kích hoạt recovery ngay cả khi chưa vượt guard. Trong `UNOCCUPIED_ECO`, việc nằm ngoài comfort band không tự động kích hoạt recovery; chỉ `guard_violation`, `fast_drift`, frost risk hoặc recovery sắp tới mới kích hoạt. Log riêng số lần recovery do từng nguyên nhân.
+
+Định nghĩa comfort nhất quán:
+
+```text
+comfort band = [comfort_low, comfort_high]
+guard_low    = comfort_low  - comfort_hysteresis
+guard_high   = comfort_high + comfort_hysteresis
+guard band   = [guard_low, guard_high]
+```
+
+`comfort_low` và `comfort_high` phải lấy từ cùng comfort schedule/setpoint mà reward simulator sử dụng. Nếu reward có band hoặc lịch khác, controller phải dùng reward band làm nguồn chuẩn; guard chỉ là phần đệm điều khiển bên ngoài band đó.
+
+```text
+guard_violation = T < guard_low hoặc T > guard_high
+```
+
+Guard chỉ là ngưỡng cảnh báo khẩn cấp. Recovery dùng comfort band làm mục tiêu:
+
+```text
+recovery_target_low  = comfort_low  + comfort_hysteresis
+recovery_target_high = comfort_high - comfort_hysteresis
+```
+
+Recovery chỉ thoát khi mọi zone liên quan thỏa:
+
+```text
+recovery_target_low <= T <= recovery_target_high
+```
+
+trong đủ `recovery_exit_dwell_steps`, đồng thời `fast_drift == False`. Như vậy zone phải nằm bên trong comfort band với khoảng đệm, thay vì chỉ được đưa tới biên guard.
+
+`fast_drift` được định nghĩa bằng dự báo ngắn hạn:
+
+```text
+predicted_T = T + signed_rate * drift_horizon_steps
+fast_drift = predicted_T < guard_low hoặc predicted_T > guard_high
+```
+
+`fast_drift` chỉ được dùng như cảnh báo sớm khi zone vẫn còn trong guard; nó không thay thế `comfort_band_violation` hoặc `guard_violation`.
+
+`signed_rate` là median có dấu của `T[t] - T[t-1]` trong `rate_median_window_N` bước gần nhất. Giá trị dương nghĩa là zone đang ấm lên; giá trị âm nghĩa là zone đang nguội đi. Đây là đại lượng duy nhất dùng cho `fast_drift`; `heating_rate` và `cooling_rate` chỉ dùng cho recovery-time estimate.
+
+Khi RECOVERY được kích hoạt bởi `guard_violation` hoặc `fast_drift`, đây là recovery khẩn cấp và không cần `deadline_steps`. Recovery do `comfort_band_violation` trong OCCUPIED cũng không cần deadline. Deadline chỉ bắt buộc với recovery do `comfort_soon`; khi đó `comfort_soon` phải bằng 1.
+
+Mode switch cần có ngay từ cơ chế recovery:
+
+- hysteresis guard và `recovery_exit_dwell_steps` thuộc A2;
 - không chuyển mode chỉ vì một observation nhiễu;
-- giữ hoặc decay PID integral thay vì reset đột ngột;
-- ramp action khi chuyển mode để tránh spike.
+- `mode_dwell_steps` và quản lý PID integral thuộc A4;
+- ramp action khi chuyển mode thuộc safety/bumpless transfer.
+
+`dwell time` chỉ áp dụng cho chuyển mode tối ưu thông thường. Các lối thoát an toàn bỏ qua dwell:
+
+```text
+EMPTY_SAFE -> RECOVERY  ngay lập tức nếu có guard_violation hoặc fast drift
+mọi mode   -> FROST_SAFE ngay lập tức khi có frost risk
+```
+
+Ngưỡng vào và thoát recovery khác nhau:
+
+```text
+vào recovery: T < comfort_low hoặc T > comfort_high
+thoát recovery: recovery_target_low <= T <= recovery_target_high
+```
+
+Recovery chỉ thoát khi **mọi zone liên quan** thỏa `recovery_target_low <= T <= recovery_target_high` và `fast_drift == False` trong ít nhất `recovery_exit_dwell_steps` bước liên tiếp. Vì state machine giữ `current_mode`, zone không thể thoát recovery ngay khi vừa hết violation rồi vào lại ở bước kế tiếp.
 
 ## 6. PID low-level controller
 
@@ -149,18 +245,62 @@ Sau đó chuyển `u` thành action chuẩn hóa trong `[-1, 1]`. PID không out
 
 ### Ước lượng thời gian hồi phục
 
-Late-start và pre-conditioning nên được gộp thành một cơ chế `demand-triggered recovery`. Mỗi zone duy trì tốc độ thay đổi nhiệt độ gần đây:
+Late-start và pre-conditioning nên được gộp thành một cơ chế `demand-triggered recovery`. `comfort_mode_soon` chỉ là cờ nhị phân; deadline phải được lấy từ schedule/metadata. Nếu schedule có thời điểm bắt đầu comfort, dùng:
+
+```text
+deadline_steps = steps_until(next_comfort_start)
+```
+
+Nếu gateway chỉ cung cấp cờ `comfort_mode_soon`, định nghĩa một cửa sổ nhìn trước cố định trong metadata, ví dụ `lookahead_steps`. Khi cờ bật thì:
+
+```text
+deadline_steps = lookahead_steps
+```
+
+Không được dùng `comfort_mode_soon` như thể nó đã là số bước.
+
+Mỗi zone duy trì tốc độ thay đổi nhiệt độ gần đây:
 
 ```text
 delta_T = median(T[t] - T[t-1]) trong N bước gần nhất
 ```
 
-Chỉ cập nhật tốc độ này khi zone đang được conditioning; dùng median hoặc EWMA để giảm nhiễu. Với nhiệt độ hiện tại `T`, comfort target `T_target` và thời gian còn lại `deadline_steps`:
+Chỉ cập nhật tốc độ này khi zone đang được conditioning; dùng median hoặc EWMA để giảm nhiễu. Đại lượng có dấu dùng cho `fast_drift` là:
 
 ```text
+signed_rate = median(T[t] - T[t-1]) trong rate_median_window_N bước gần nhất
+```
+
+Giá trị dương nghĩa là zone đang ấm lên; giá trị âm nghĩa là zone đang nguội đi. Các tốc độ theo hướng phục vụ recovery-time estimate là:
+
+```text
+heating_rate = EWMA(positive temperature change while heating)
+cooling_rate = EWMA(abs(negative temperature change while cooling))
+```
+
+Nếu `T < recovery_target_low` hoặc `T > recovery_target_high`, zone thuộc `zones_needing_recovery`. Nếu zone nằm trong recovery target band, recovery demand của zone bằng 0. Cùng định nghĩa này được dùng cho cả quyết định thoát recovery và tính thời gian hồi phục.
+
+Với nhiệt độ hiện tại `T`, target là cạnh gần nhất của `recovery_target_low` hoặc `recovery_target_high` và thời gian còn lại `deadline_steps`:
+
+```text
+T_target = recovery_target_low  nếu T < recovery_target_low
+T_target = recovery_target_high nếu T > recovery_target_high
 required_delta = abs(T_target - T)
-recovery_rate  = max(abs(delta_T), minimum_rate)
+recovery_rate  = max(direction_specific_rate, minimum_rate)
 recovery_steps = required_delta / recovery_rate
+```
+
+Định nghĩa tập zone và worst-zone estimate:
+
+```text
+zones_needing_recovery = {
+    z for z in zones
+    if T[z] < recovery_target_low or T[z] > recovery_target_high
+}
+
+recovery_steps = 0                              nếu tập rỗng
+recovery_steps = max(recovery_steps[z] for z in zones_needing_recovery)
+                                                nếu tập không rỗng
 ```
 
 Bắt đầu recovery khi:
@@ -169,7 +309,25 @@ Bắt đầu recovery khi:
 recovery_steps + safety_margin_steps >= deadline_steps
 ```
 
-Nếu chưa có đủ lịch sử, dùng tốc độ bảo thủ được calibrate trên training scenarios. `safety_margin_steps` có thể bắt đầu ở 6--12 bước, tương đương 30--60 phút, rồi được đánh giá.
+Nếu chưa có đủ lịch sử hoặc ước lượng đã quá cũ, dùng fallback rate cố định theo hướng và đánh dấu `estimate_stale=True`; không tiếp tục dùng vô hạn một estimate cũ. Có thể đặt TTL là 72 bước (6 giờ) cho prototype. `safety_margin_steps` có thể bắt đầu ở 12 bước (60 phút), rồi được đánh giá.
+
+RECOVERY không chỉ là một nhãn. Trong mode này controller phải:
+
+- dùng `recovery_target_low/high` làm setpoint nội band;
+- ramp action từ action hiện tại tới action PID recovery trong `ramp_steps`;
+- ưu tiên zone tệ nhất nhưng vẫn ghi action cho tất cả zone;
+- giữ AHU/pump hoạt động đủ để đạt target, thay vì chuyển ngay về action ECO;
+- sau khi vượt qua target và đủ dwell time, chuyển về OCCUPIED hoặc mode trước đó.
+
+OCCUPIED dùng PID comfort bình thường; RECOVERY dùng target nội band và ramp có chủ đích. Vì vậy A2 tạo ra thay đổi hành vi thực tế, không chỉ thêm log mode.
+
+Công thức này là tuyến tính hóa prototype. Trên development set, cần so sánh `recovery_steps` dự đoán với thời gian thực tế:
+
+```text
+prediction_error = actual_recovery_steps - predicted_recovery_steps
+```
+
+Nếu sai số có xu hướng dương, tăng safety margin hoặc dùng fallback rate bảo thủ hơn. Không dùng holdout để chỉnh liên tục.
 
 Khi mode thay đổi, không reset integral đột ngột:
 
@@ -223,11 +381,61 @@ Safety layer cũng phải:
 
 - giữ ventilation floor và minimum damper do simulator yêu cầu;
 - không giảm hot-water dưới ngưỡng chống đóng băng;
-- thoát `EMPTY_SAFE` về `RECOVERY` nếu zone vượt comfort guard hoặc đang lệch nhanh;
+- thoát `EMPTY_SAFE` về `RECOVERY` nếu `guard_violation` hoặc `fast_drift == True`;
 - chuyển sang `FROST_SAFE` khi outside/water temperature có rủi ro;
 - không tắt cứng toàn bộ thiết bị chỉ vì một observation occupancy nhiễu.
 
 `EMPTY_SAFE` không có nghĩa là mọi action bằng zero.
+
+### Hành động của FROST_SAFE
+
+`FROST_SAFE` là safety override:
+
+```text
+1. giữ hoặc bật hot-water circulation theo action_spec;
+2. giữ supply-water temperature không thấp hơn frost_min_water_K;
+3. dùng water pressure tối thiểu cần thiết để tuần hoàn;
+4. không bật cooling/AHU chỉ để tối ưu comfort nếu không có nhu cầu;
+5. chuyển lại RECOVERY/OCCUPIED khi frost risk biến mất.
+```
+
+`frost_min_water_K` là nhiệt độ vật lý, không phải giá trị action. Trước khi ghi vào action phải ánh xạ qua normalizer của simulator:
+
+```text
+normalized = action_normalizer.to_normalized(frost_min_water_K)
+```
+
+Sau đó kiểm tra `normalized` nằm trong `[-1, 1]` và thuộc đúng `water_indices` trong `action_spec`. `frost_min_water_K` và giới hạn pressure phải lấy từ simulator/config, không tự suy đoán theo building ID.
+
+### Bộ tham số prototype và đơn vị
+
+Mỗi simulator step tương đương 5 phút, vì 8.640 bước tương đương 30 ngày. Các giá trị khởi đầu:
+
+```text
+occupancy_threshold       = 1 occupant
+comfort_hysteresis        = 0.25 K
+mode_dwell_steps          = 12 steps (60 phút)
+recovery_exit_dwell_steps = 6 steps (30 phút)
+minimum_rate              = 0.01 K/step
+fallback_heating_rate     = 0.01 K/step
+fallback_cooling_rate     = 0.01 K/step
+estimate_ttl_steps        = 72 steps (6 giờ)
+safety_margin_steps       = 12 steps (60 phút)
+```
+
+`frost_min_water_K` và minimum ventilation là tham số an toàn, đọc từ config nếu có; không calibrate để lấy score tốt hơn. Nếu config không công bố frost floor, phải ghi rõ một prototype constant (ví dụ `278.15 K`) và kiểm tra nó nằm trong action range; không được tối ưu constant này theo leaderboard. Các tham số còn lại chỉ calibrate trên development set, sau đó khóa lại khi đánh giá holdout.
+
+Các tham số còn thiếu được chốt cho prototype:
+
+```text
+lookahead_steps       = 12 steps (60 phút), chỉ là fallback khi không có schedule time
+drift_horizon_steps   = 6 steps (30 phút)
+ewma_alpha            = 0.20
+rate_median_window_N  = 6 steps (30 phút)
+ramp_steps            = 6 steps (30 phút)
+```
+
+Nguồn của `lookahead_steps` ưu tiên là schedule/metadata; giá trị 12 chỉ dùng khi gateway chỉ trả cờ `comfort_mode_soon`. `ewma_alpha`, `N`, `ramp_steps` và các threshold điều khiển được calibrate trên development set; `frost_min_water_K` và minimum ventilation là safety constants.
 
 Một vòng simulator có dạng:
 
@@ -246,11 +454,11 @@ for step in range(8640):
 
 ## 8. Các giai đoạn triển khai
 
-### Version 0: PID baseline
+### Version 0 / Run A0: PID baseline
 
 Giữ PID hiện tại và ghi nhận score.
 
-### Version 1: Semantic Adapter
+### Version 1 / Run A1: Semantic Adapter
 
 Chỉ tạo index có tên và log occupancy/mode. Chưa thay action.
 
@@ -265,19 +473,25 @@ Khi building trống:
 
 Không tắt cứng toàn bộ hệ thống ngay ở phiên bản đầu tiên.
 
-### Version 3: Demand-triggered recovery
+Version 2 là mô tả ý tưởng; thí nghiệm đo tác động của nó là Run A2'.
 
-Gộp late-start và pre-conditioning: bắt đầu recovery khi comfort sắp bắt đầu và `recovery_steps + safety_margin_steps` lớn hơn thời gian còn lại.
+### Version 3 / Run A2: Demand-triggered recovery
 
-### Version 4: Empty-mode safety
+Gộp late-start và pre-conditioning: bắt đầu recovery khi comfort sắp bắt đầu và `recovery_steps + safety_margin_steps` lớn hơn thời gian còn lại. Guard tối thiểu của A2 chỉ gồm `guard_violation`, `fast_drift`, `recovery_exit_dwell_steps` và action shape/range validation. A2 chưa thêm EMPTY_SAFE relaxed actions, minimum-ventilation override hoặc frost override mới. Khi zone vượt guard, chuyển RECOVERY ngay lập tức. Báo cáo riêng comfort penalty của A2.
 
-Thêm comfort guard, minimum ventilation và frost guard. Đo riêng tác động của safety layer.
+### Version 3b / Run A2': Empty-mode actions
 
-### Version 5: Hysteresis và bumpless transfer
+Đây là ablation riêng để kiểm chứng H1: A1 + relaxed setpoint trong `EMPTY_SAFE` (giảm reheat/fan/water). A2' chỉ giữ action validator và các floor mà simulator tự áp đặt; chưa thêm custom supervisory comfort/frost override. Báo cáo riêng energy, carbon và comfort penalty. Không dùng A2' để chọn tham số sau khi đã mở holdout.
+
+### Version 4 / Run A3: Recovery + empty-mode safety
+
+Kết hợp A2 và A2', sau đó thêm custom comfort guard, minimum-ventilation enforcement và frost override/action. Đo riêng tác động của safety layer so với A2/A2'.
+
+### Version 5 / Run A4: Hysteresis và bumpless transfer
 
 Thêm dwell time, hysteresis và quản lý PID integral khi đổi mode.
 
-### Version 6: Mode-specific tuning
+### Version 6 / Run A5: Mode-specific tuning
 
 Điều chỉnh riêng PID gain, comfort margin, pressure limit và water setpoint cho từng mode.
 
@@ -289,19 +503,22 @@ Nên dùng bảng ablation cộng dồn:
 |---|---|---|---|
 | A0 | PID | không có | baseline |
 | A1 | PID | mode detection, chưa override action | kiểm tra phân loại |
-| A2 | PID | demand-triggered recovery | late-start + pre-conditioning |
-| A3 | PID | A2 + empty safety | comfort/frost guard |
+| A2' | PID | A1 + EMPTY_SAFE actions | kiểm chứng H1: energy/carbon khi empty |
+| A2 | PID | A1 + demand-triggered recovery | late-start + pre-conditioning |
+| A3 | PID | A2 + A2' + safety guard | comfort/frost guard |
 | A4 | PID | A3 + hysteresis/dwell | ổn định chuyển mode |
 | A5 | PID | A4 + tuning | candidate cuối |
 
-Late-start và pre-conditioning được xem là một cơ chế trong A2, không báo cáo như hai cải tiến độc lập.
+Late-start và pre-conditioning được xem là một cơ chế trong A2, không báo cáo như hai cải tiến độc lập. A2' là nhánh ablation riêng để đo empty actions; A3 mới là candidate tích hợp cả hai.
 
-Không dùng tất cả 30 scenario để tinh chỉnh liên tục. Nên tạo thêm scenario bằng generator và giữ một holdout cố định:
+Không dùng tất cả 30 scenario để tinh chỉnh liên tục. Nên tạo thêm scenario bằng generator và chốt một holdout cố định:
 
 ```text
 development set: dùng để điều chỉnh ngưỡng
-holdout set: chỉ dùng để kiểm tra sau mỗi vài phiên bản
+holdout set: không xem trong quá trình tuning; chỉ mở một lần cho candidate A5
 ```
+
+Ghi rõ số lần holdout được mở trong báo cáo; mục tiêu là một lần cho A5, không phải kiểm tra sau mỗi vài version.
 
 Mỗi scenario nên lưu:
 
@@ -310,7 +527,7 @@ total reward, comfort penalty, energy cost, carbon cost,
 time in each mode, number of mode switches, recovery failures, safety events
 ```
 
-Báo cáo score trung bình, độ lệch chuẩn giữa các scenario và bootstrap confidence interval. Simulator deterministic nên độ lệch chuẩn phản ánh độ khó giữa scenario, không phải nhiễu của rollout.
+Báo cáo score trung bình, độ lệch chuẩn giữa các scenario, chênh lệch theo từng scenario so với A0 và số scenario cải thiện. Vì simulator deterministic, dùng so sánh paired trên cùng scenario là chính; không diễn giải bootstrap trên rollout như sai số ngẫu nhiên. Nếu cần khoảng bất định mô tả, có thể báo cáo paired bootstrap trên vector chênh lệch scenario, nhưng kết luận chính vẫn là mean paired difference và số scenario thắng/thua.
 
 Các giả thuyết cần kiểm chứng:
 
