@@ -309,7 +309,7 @@ Bắt đầu recovery khi:
 recovery_steps + safety_margin_steps >= deadline_steps
 ```
 
-Nếu chưa có đủ lịch sử hoặc ước lượng đã quá cũ, dùng fallback rate cố định theo hướng và đánh dấu `estimate_stale=True`; không tiếp tục dùng vô hạn một estimate cũ. Có thể đặt TTL là 72 bước (6 giờ) cho prototype. `safety_margin_steps` có thể bắt đầu ở 12 bước (60 phút), rồi được đánh giá.
+Nếu chưa có đủ lịch sử hoặc ước lượng đã quá cũ, dùng fallback rate cố định theo hướng và đánh dấu `estimate_stale=True`; không tiếp tục dùng vô hạn một estimate cũ. TTL prototype là 72 bước (6 giờ). `safety_margin_steps` prototype là 6 bước (30 phút), theo quyết định tham số được giải thích ở phần bộ tham số.
 
 RECOVERY không chỉ là một nhãn. Trong mode này controller phải:
 
@@ -420,7 +420,7 @@ minimum_rate              = 0.01 K/step
 fallback_heating_rate     = 0.01 K/step
 fallback_cooling_rate     = 0.01 K/step
 estimate_ttl_steps        = 72 steps (6 giờ)
-safety_margin_steps       = 12 steps (60 phút)
+safety_margin_steps       = 6 steps (30 phút)
 ```
 
 `frost_min_water_K` và minimum ventilation là tham số an toàn, đọc từ config nếu có; không calibrate để lấy score tốt hơn. Nếu config không công bố frost floor, phải ghi rõ một prototype constant (ví dụ `278.15 K`) và kiểm tra nó nằm trong action range; không được tối ưu constant này theo leaderboard. Các tham số còn lại chỉ calibrate trên development set, sau đó khóa lại khi đánh giá holdout.
@@ -435,7 +435,7 @@ rate_median_window_N  = 6 steps (30 phút)
 ramp_steps            = 6 steps (30 phút)
 ```
 
-Nguồn của `lookahead_steps` ưu tiên là schedule/metadata; giá trị 12 chỉ dùng khi gateway chỉ trả cờ `comfort_mode_soon`. `ewma_alpha`, `N`, `ramp_steps` và các threshold điều khiển được calibrate trên development set; `frost_min_water_K` và minimum ventilation là safety constants.
+Nguồn của `lookahead_steps` ưu tiên là schedule/metadata; giá trị 12 chỉ dùng khi gateway chỉ trả cờ `comfort_mode_soon`. Prototype chốt `safety_margin_steps = 6` (30 phút) trước khi đánh giá development để deadline trigger cần ít nhất khoảng 6 bước hồi phục ước tính; nếu margin bằng lookahead 12 thì mọi zone có recovery demand sẽ kích hoạt và estimate mất khả năng phân biệt. Không chỉnh margin theo holdout. `ewma_alpha`, `N`, `ramp_steps` và các threshold điều khiển được calibrate trên development set; `frost_min_water_K` và minimum ventilation là safety constants.
 
 Một vòng simulator có dạng:
 

@@ -466,6 +466,10 @@ def create_building_meta_data(env, output_dir: Path) -> dict[str, Any]:
         "holidays": schedule.holidays,
         "observation_normalization_metadata": observation_normalization_metadata,
         "action_normalization_metadata": action_normalization_metadata,
+        "occupancy_normalization": {
+            "offset": float(getattr(env, "_occupancy_normalization_constant", 0.0)),
+            "scale": float(getattr(env, "_occupancy_normalization_constant", 0.0)) + 1.0,
+        },
     }
 
 

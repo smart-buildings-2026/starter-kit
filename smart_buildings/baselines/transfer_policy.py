@@ -5,10 +5,10 @@ separate from the controller makes it easy to run the same policy locally and
 in Kaggle without changing the evaluator.
 """
 
-from smart_buildings.baselines.supervisory_pid import SupervisoryPIDPolicy
+from smart_buildings.baselines.a2_policy import A2Policy
 
 
-class TransferPolicy(SupervisoryPIDPolicy):
-    """Submission policy using PID plus occupancy-aware supervisory modes."""
+class TransferPolicy(A2Policy):
+    """A2 submission: PID plus demand-triggered recovery."""
 
     name = "transfer"
