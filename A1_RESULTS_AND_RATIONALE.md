@@ -37,6 +37,17 @@ observation + building metadata
 - Chưa có paired action-equivalence test giữa `PIDPolicy` và A1, cũng chưa có A0/A1 local run cùng scenario với breakdown reward/comfort/energy/carbon.
 - Chưa xác nhận public hay private leaderboard, hướng tối ưu score hoặc submission ID.
 
+## Kết quả A2 và insight từ A1
+
+- A2 Kaggle score do người dùng cung cấp là **0.07872**, so với A1 **0.03904**. README định nghĩa metric là MAE của reward trung bình theo scenario so với 0; thấp hơn tốt hơn. Theo metric này, A2 kém A1 khoảng 2.02 lần. Ngày/submission ID/split và source artifact chưa xác minh.
+- Cơ chế có giả thuyết kinh tế rõ nhất của supervisory A1 là chuyển PID sang eco band trong `EMPTY_SAFE`/`UNOCCUPIED_ECO`, trong khi giữ comfort band khi có người và recovery band khi cần hồi phục. Đây là lý do hợp lý để giữ A1 làm empirical champion, nhưng chưa chứng minh thành phần nào tạo ra điểm tốt nếu thiếu paired breakdown.
+- A1 cho thấy cấu trúc hữu ích cho A3: mode supervisor cấp cao đặt mục tiêu; PID cấp thấp điều khiển; guard an toàn được phép can thiệp ngay, không bị dwell cản. Cần thận trọng với occupancy normalization/default, tốc độ nhiệt suy ra từ delta không gắn chắc với actuator, `comfort_soon` dạng cờ thay cho deadline thật, và ramp toàn cục trên mọi continuous action.
+- A2 là regression ở điểm tổng thể. Vì `TransferPolicy` trong workspace hiện kế thừa A2 trong khi A1 đã dùng `SupervisoryPIDPolicy`, hai submission chưa phải ablation sạch chỉ khác recovery. Trước khi quy nguyên nhân cần xác minh bundle/hash và chạy A1/A2 paired trên cùng development scenarios.
+
+## Hướng cải tiến: A3 dựa trên A1
+
+A3 nên dùng A1 làm nền, không bật demand-triggered recovery A2 theo mặc định. Thêm safety layer tối thiểu, chỉ áp dụng khi phát hiện ràng buộc cụ thể: minimum ventilation và frost protection. Đánh giá tuần tự `A1`, `A1 + ventilation guard`, `A1 + frost guard`, `A1 + cả hai`; giữ A2 recovery thành nhánh ablation riêng. Báo cáo đúng MAE cùng productivity/comfort regret, energy, carbon, intervention count, action clipping và kết quả theo từng climate/building. Không giữ guard nếu giảm energy nhưng làm score/comfort xấu đi.
+
 ## Chuyển sang A2
 
 A2 giữ nguyên PID/action behavior ngoài recovery và bổ sung demand-triggered recovery: guard violation, fast drift và recovery trước comfort schedule khi ước lượng thời gian hồi phục cộng safety margin vượt deadline. Recovery dùng comfort band có hysteresis làm target và chỉ thoát sau dwell liên tiếp. Không đưa empty-mode action relaxation, minimum-ventilation override hoặc frost override vào A2. So sánh A1/A2 trên cùng development scenarios; báo cáo score/reward, comfort penalty, energy/carbon và recovery events.

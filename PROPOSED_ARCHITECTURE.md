@@ -483,9 +483,11 @@ Gộp late-start và pre-conditioning: bắt đầu recovery khi comfort sắp b
 
 Đây là ablation riêng để kiểm chứng H1: A1 + relaxed setpoint trong `EMPTY_SAFE` (giảm reheat/fan/water). A2' chỉ giữ action validator và các floor mà simulator tự áp đặt; chưa thêm custom supervisory comfort/frost override. Báo cáo riêng energy, carbon và comfort penalty. Không dùng A2' để chọn tham số sau khi đã mở holdout.
 
-### Version 4 / Run A3: Recovery + empty-mode safety
+### Version 4 / Run A3: A1 + bounded safety layer
 
-Kết hợp A2 và A2', sau đó thêm custom comfort guard, minimum-ventilation enforcement và frost override/action. Đo riêng tác động của safety layer so với A2/A2'.
+Kết quả Kaggle được cung cấp sau khi lập kế hoạch ban đầu cho thấy A1 đạt `0.03904`, A2 đạt `0.07872`; theo MAE scoring, thấp hơn tốt hơn, nên A2 là regression. Vì vậy A3 lấy `SupervisoryPIDPolicy` của A1 làm nền, không lấy A2 làm nền và không bật recovery A2 mặc định.
+
+Tiến hành ablation theo thứ tự: (1) A1 đóng băng, (2) A1 + minimum-ventilation guard, (3) A1 + frost guard, (4) A1 + cả hai. Mỗi guard phải chỉ sửa actuator liên quan khi vượt điều kiện đã định nghĩa và phải log trigger, action trước/sau, thời lượng can thiệp. Tránh thay comfort/eco mode logic cùng lúc. A2 recovery được giữ làm nhánh riêng, feature flag mặc định tắt; chỉ tích hợp nếu paired dev results cải thiện metric và không gây hại đáng kể cho comfort theo climate/building.
 
 ### Version 5 / Run A4: Hysteresis và bumpless transfer
 
@@ -502,14 +504,14 @@ Nên dùng bảng ablation cộng dồn:
 | Run | Controller | Cơ chế mới | Mục tiêu |
 |---|---|---|---|
 | A0 | PID | không có | baseline |
-| A1 | PID | mode detection, chưa override action | kiểm tra phân loại |
-| A2' | PID | A1 + EMPTY_SAFE actions | kiểm chứng H1: energy/carbon khi empty |
-| A2 | PID | A1 + demand-triggered recovery | late-start + pre-conditioning |
-| A3 | PID | A2 + A2' + safety guard | comfort/frost guard |
-| A4 | PID | A3 + hysteresis/dwell | ổn định chuyển mode |
+| A1 | PID + supervisory modes | `EMPTY_SAFE`/`UNOCCUPIED_ECO`, comfort band, recovery và ramp theo code A1 | empirical champion Kaggle; phân tích thành phần chưa tách |
+| A2 | PID + demand-triggered recovery | guard/drift/deadline recovery; Kaggle `0.07872` vs A1 `0.03904` | regression; không dùng làm nền A3 |
+| A2' | A1 | tắt eco-band/empty actions theo ablation riêng | đo riêng energy/comfort; chưa có kết quả |
+| A3 | A1 | thêm ventilation/frost guards lần lượt, rồi cùng lúc | safety với can thiệp tối thiểu |
+| A4 | A3 | cải thiện dwell/ramp/integral nếu evidence chỉ ra vấn đề | ổn định chuyển mode |
 | A5 | PID | A4 + tuning | candidate cuối |
 
-Late-start và pre-conditioning được xem là một cơ chế trong A2, không báo cáo như hai cải tiến độc lập. A2' là nhánh ablation riêng để đo empty actions; A3 mới là candidate tích hợp cả hai.
+Ban đầu A3 được dự kiến gộp A2 và A2'. Kết quả mới khiến kế hoạch đổi: A3 bắt đầu từ A1; recovery A2 chỉ là nhánh ablation. A2' phải so sánh với chính A1 (không mặc định so với A2), để đo đóng góp của empty-mode actions.
 
 Không dùng tất cả 30 scenario để tinh chỉnh liên tục. Nên tạo thêm scenario bằng generator và chốt một holdout cố định:
 
@@ -533,8 +535,9 @@ Các giả thuyết cần kiểm chứng:
 
 ```text
 H1: giảm conditioning khi empty làm giảm energy/carbon
-H2: recovery guard ngăn comfort penalty tăng quá mức
+H2: A2 recovery có thể giảm comfort regret, nhưng Kaggle score hiện cho thấy tổng hiệu quả kém; cần xác định energy/comfort tradeoff trước khi dùng lại
 H3: hysteresis làm giảm mode switching và action spike
+H4: bounded ventilation/frost guards ngăn rủi ro vận hành mà không làm score/comfort xấu đi đáng kể
 ```
 
 ## 10. Quan hệ với repository `sb26-stop-heating`
@@ -554,6 +557,16 @@ Action HVAC
 Trong project này, `building_meta_data` đã cung cấp một semantic mapping đủ dùng. Không cần xây knowledge graph để bắt đầu.
 
 ## 11. Kết luận
+
+### Kế hoạch thực hiện sau kết quả Kaggle A2
+
+1. Ghi lại submission ID/split và đóng băng source chính xác của A1, A2. Hiện `transfer_policy.py` trong workspace trỏ tới A2, nên không dùng nhãn branch hiện tại làm bằng chứng về artifact đã nộp.
+2. Khôi phục A1 làm baseline chạy được trong evaluator. Chạy A1 và A2 trên cùng development set, cùng seed/protocol; xuất MAE đúng công thức cuộc thi, reward và components theo scenario.
+3. Tạo A3 theo từng ablation: A1 → ventilation guard → frost guard → cả hai. Không tune nhiều yếu tố đồng thời; giữ toàn bộ logs can thiệp và kiểm tra tác động với các thành phố lạnh/nóng.
+4. Chọn candidate theo paired MAE và số scenario thắng/thua, đồng thời đặt ngưỡng regression cho comfort/productivity. Chỉ sau khi khóa cấu hình mới chạy holdout một lần; sau đó mới nộp Kaggle.
+5. Điều tra A2 độc lập: kiểm tra calibration recovery rate đối actuator thực, thời gian tới comfort schedule, occupancy metadata và trigger counts. Chỉ tích hợp lại khi ablation chỉ ra trigger nào đáng tin cậy.
+
+KPI báo cáo cho mỗi candidate: Kaggle metric/local proxy đã khớp, scenario MAE, paired delta vs A1, comfort/productivity regret, energy, carbon, safety interventions, action saturation, mode transitions, breakdown theo climate/building. Kaggle score tổng chưa đủ để chọn guard hoặc quy nguyên nhân.
 
 Kiến trúc đề xuất là:
 
