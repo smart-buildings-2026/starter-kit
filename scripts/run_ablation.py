@@ -8,8 +8,8 @@ scenarios and horizon, so differences are paired.
 Example (1 week per scenario, all 30 shipped scenarios, 15 processes):
 
     PYTHONPATH=. python scripts/run_ablation.py \
-        --policies pid a1 a2 a3 --steps 2016 --workers 15 \
-        --out results/ablation/week1.json
+        --policies a4:a8 hbd:default hbd:no_prune --scenarios dev10 \
+        --steps 2016 --workers 10 --out results/ablation/hbd_dev10.json
 
 Full-length (8640 steps) runs are comparable with ``baseline_returns.json``
 and, empirically, with Kaggle (PID: local 0.06736 vs Kaggle 0.06753).
@@ -47,9 +47,17 @@ def _policy_factory(spec: str):
     if spec == "transfer":
         from smart_buildings.baselines.transfer_policy import TransferPolicy
         return TransferPolicy, {}
+    if spec.startswith("hbdjson:"):
+        # hbdjson:{"kwarg": value, ...}: arbitrary HybridHBDPolicy kwargs (optimizer).
+        from smart_buildings.baselines.hbd_policy import HybridHBDPolicy
+        return HybridHBDPolicy, json.loads(spec.split(":", 1)[1])
+    if spec.startswith("hbd"):
+        # hbd or hbd:VARIANT, see HBD_VARIANTS in hbd_policy.py.
+        from smart_buildings.baselines.hbd_policy import HBD_VARIANTS, HybridHBDPolicy
+        variant = spec.split(":", 1)[1] if ":" in spec else "default"
+        return HybridHBDPolicy, dict(HBD_VARIANTS[variant])
     if spec.startswith("a4json:"):
         # a4json:{"kwarg": value, ...}: arbitrary A4Policy kwargs (optimizer).
-        import json
         from smart_buildings.baselines.a4_policy import A4Policy
         return A4Policy, json.loads(spec.split(":", 1)[1])
     if spec.startswith("a4"):
@@ -154,6 +162,7 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
             "productivity_regret": float(np.mean([r["productivity_regret"] for r in rows])),
             "energy_cost": float(np.mean([r["energy_cost"] for r in rows])),
             "carbon": float(np.mean([r["carbon"] for r in rows])),
+            "seconds": float(np.mean([r["seconds"] for r in rows])),
             "n": len(rows),
         }
     return summary
@@ -189,9 +198,16 @@ def main() -> None:
                 print(f"FAILED {p} {s}: {r['error']}")
                 continue
             results.append(r)
+            extra = ""
+            pstats = r.get("policy_stats") or {}
+            if "avg_grid_points" in pstats:
+                extra = (
+                    f" grid={pstats['avg_grid_points']:.0f}/360"
+                    f" rel={pstats.get('released_zone_steps', 0)}"
+                )
             print(f"{p:>22} {s:<32} |r|={abs(r['mean_reward']):.5f} "
                   f"prod={r['productivity_regret']:.4f} en={r['energy_cost']:.4f} "
-                  f"co2={r['carbon']:.4f} ({r['seconds']:.0f}s)", flush=True)
+                  f"co2={r['carbon']:.4f} ({r['seconds']:.0f}s){extra}", flush=True)
 
     summary = summarize(results)
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -200,7 +216,8 @@ def main() -> None:
     print("\nscore = mean |mean reward| (lower is better)")
     for policy, s in sorted(summary.items(), key=lambda kv: kv[1]["score"]):
         print(f"{policy:>22}  score={s['score']:.5f}  prod={s['productivity_regret']:.4f} "
-              f"energy={s['energy_cost']:.4f} carbon={s['carbon']:.4f}  n={s['n']}")
+              f"energy={s['energy_cost']:.4f} carbon={s['carbon']:.4f}  "
+              f"avg={s['seconds']:.0f}s  n={s['n']}")
     print(f"saved {args.out}")
 
 
