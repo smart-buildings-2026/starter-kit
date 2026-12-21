@@ -40,6 +40,12 @@ from smart_buildings.baselines.all_off import AllOffPolicy
 from smart_buildings.baselines.bang_bang import BangBangPolicy
 from smart_buildings.baselines.fixed_setpoint import FixedSetpointPolicy
 from smart_buildings.baselines.pid import PIDPolicy
+from experiments.pressure_pulse import (
+    PressureIncreasePID,
+    PressurePulsePID,
+    PressureShamPID,
+    make_pressure_pulse,
+)
 # pid_plus.py also defines the intermediate classes PIDWaterResetPolicy is built
 # from. They are base classes, not runnable policies, so only the leaf is
 # imported here.
@@ -94,6 +100,13 @@ POLICY_MAP: dict[str, type[Any]] = {
     "bang_bang": BangBangPolicy,
     "fixed_setpoint": FixedSetpointPolicy,
     "pid": PIDPolicy,
+    "pressure_pulse_pid": PressurePulsePID,
+    "pressure_sham_pid": PressureShamPID,
+    "pressure_increase_pid": PressureIncreasePID,
+    "dose_005": make_pressure_pulse("dose_005", -0.05),
+    "dose_010": make_pressure_pulse("dose_010", -0.10),
+    "dose_040": make_pressure_pulse("dose_040", -0.40),
+    "target_ahu_1": make_pressure_pulse("target_ahu_1", -0.20, target_ahu=1),
     "pid_water": PIDWaterResetPolicy,
     # Runnable reference, not part of the baseline set.
     "all_off": AllOffPolicy,
